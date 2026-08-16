@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>呪術廻戦 3D BATTLE: 領域無双</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background-color: #0d0714; font-family: 'Hiragino Kaku Gothic ProN', sans-serif; touch-action: none; }
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+        
+        .interactive { pointer-events: auto; }
+        .glass-panel { background: rgba(18, 10, 32, 0.85); backdrop-filter: blur(10px); border: 1.5px solid rgba(255, 215, 0, 0.5); border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,0.8); }
+        
+        #action-buttons { position: absolute; bottom: 25px; right: 20px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }
+        .action-btn { 
+            position: relative;
+            background: radial-gradient(circle at 30% 30%, rgba(80,30,120,0.95), rgba(15,8,30,0.98));
+            border: 2px solid rgba(255, 215, 0, 0.8); color: #fff; 
+            border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; 
+            box-shadow: 0 0 20px rgba(255,215,0,0.4), inset 0 0 10px rgba(255,255,255,0.3); 
+            cursor: pointer; transition: transform 0.08s, border-color 0.2s, box-shadow 0.2s;
+            touch-action: manipulation; overflow: hidden;
+        }
+        .action-btn:active { transform: scale(0.88); border-color: #00ffff; box-shadow: 0 0 25px #00ffff; }
+        
+        /* Cooldown overlay */
+        .cd-mask {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.75); border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 14px; font-weight: 900; color: #00ffff;
+            text-shadow: 0 0 6px #00ffff; pointer-events: none;
+            opacity: 0; transition: opacity 0.1s;
+        }
+
+        #joystick-zone { position: absolute; width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.12); border: 2px solid rgba(0, 212, 255, 0.7); display: none; pointer-events: none; z-index: 20; box-shadow: 0 0 20px rgba(0,212,255,0.4); }
+        #joystick-knob { position: absolute; top: 50%; left: 50%; width: 52px; height: 52px; border-radius: 50%; background: radial-gradient(circle, #00ffff, #0055ff); transform: translate(-50%, -50%); box-shadow: 0 0 20px #00ffff; }
+
+        .modal-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(5, 2, 10, 0.9); display: none; justify-content: center; align-items: center; z-index: 50; pointer-events: auto; backdrop-filter: blur(8px); }
+        .modal-content { background: linear-gradient(145deg, #1b0d36, #0d051a); padding: 24px; border-radius: 18px; border: 2px solid #ffd700; width: 92%; max-width: 540px; text-align: center; color: white; box-shadow: 0 0 40px rgba(255,215,0,0.4); }
+        .close-btn { position: absolute; top: 12px; right: 18px; font-size: 30px; cursor: pointer; color: #ffd700; text-shadow: 0 0 12px #ffd700; }
+
+        .hp-bar-outer { width: 100%; max-width: 220px; height: 16px; background: rgba(0,0,0,0.85); border: 1.5px solid #ff3366; border-radius: 8px; overflow: hidden; box-shadow: 0 0 10px rgba(255,51,102,0.4); }
+        .hp-bar-inner { height: 100%; background: linear-gradient(90deg, #ff0055, #ff6600); width: 100%; transition: width 0.2s ease-out; }
+        .player-hp-outer { width: 100%; max-width: 200px; height: 12px; background: rgba(0,0,0,0.85); border: 1.5px solid #00ffcc; border-radius: 6px; overflow: hidden; margin-top: 4px; box-shadow: 0 0 10px rgba(0,255,204,0.4); }
+        .player-hp-inner { height: 100%; background: linear-gradient(90deg, #00ff88, #00d2ff); width: 100%; transition: width 0.2s ease-out; }
+
+        #gacha-animation { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 200; display: none; justify-content: center; align-items: center; flex-direction: column; overflow: hidden; }
+        .gacha-bg-glow { position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; background: radial-gradient(circle, rgba(0,255,255,0.4) 0%, rgba(180,0,255,0.35) 30%, rgba(255,215,0,0.25) 60%, rgba(0,0,0,1) 90%); animation: rotateGlow 8s linear infinite; pointer-events: none; }
+        @keyframes rotateGlow { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        #gacha-canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 201; pointer-events: none; }
+        .gacha-orb { width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #ffffff, #ffd700, #ff0077, #8800ff); box-shadow: 0 0 70px #ffd700, 0 0 120px #ff00aa; animation: superPulse 0.7s infinite alternate ease-in-out; z-index: 203; transition: all 0.3s; }
+        @keyframes superPulse { 0% { transform: scale(0.85); box-shadow: 0 0 40px #ffd700, 0 0 80px #00ffff; } 100% { transform: scale(1.28); box-shadow: 0 0 100px #ff0055, 0 0 160px #ffd700; } }
+        .gacha-shake { animation: shakeAnim 0.45s ease-in-out; }
+        @keyframes shakeAnim { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-18px, 18px); } 40% { transform: translate(18px, -18px); } 60% { transform: translate(-12px, -12px); } 80% { transform: translate(12px, 12px); } }
+        #gacha-result-text { font-size: 2.2rem; font-weight: 900; color: #fff; text-shadow: 0 0 12px #fff, 0 0 25px #ffd700, 0 0 50px #ff0055; z-index: 205; text-align: center; line-height: 1.4; }
+        #screen-flash { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 300; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+        
+        #gacha-level-container { z-index: 206; pointer-events: none; text-align: center; margin-bottom: 12px; }
+        .gacha-level-title { font-size: 0.9rem; font-weight: 900; color: #aaa; letter-spacing: 0.2em; text-transform: uppercase; }
+        .gacha-level-num { font-size: 2.8rem; font-weight: 900; background: linear-gradient(135deg, #00ffff, #ffd700, #ff0055); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 20px rgba(255,215,0,0.6); }
+        .gacha-cutin { font-size: 1.4rem; font-weight: 900; color: #ffd700; text-shadow: 0 0 15px #ff0055; animation: cutinPop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes cutinPop { 0% { transform: scale(0.3); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+
+        .dmg-text { position: absolute; font-weight: 900; font-size: 24px; color: #ffeb3b; text-shadow: 0 0 8px #ff0000, 2px 2px 0px #000; pointer-events: none; z-index: 15; animation: floatDmg 0.8s ease-out forwards; }
+        @keyframes floatDmg { 0% { opacity: 1; transform: translateY(0) scale(1.2); } 100% { opacity: 0; transform: translateY(-40px) scale(0.8); } }
+        
+        .domain-text { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); font-size: 2.5rem; font-weight: 900; color: white; text-shadow: 0 0 20px #fff, 0 0 40px #ff0055, 0 0 60px #ff0055; opacity: 0; z-index: 40; pointer-events: none; letter-spacing: 0.3em; text-align: center; line-height: 1.4; width: 100%; }
+        @media (min-width: 640px) { .domain-text { font-size: 3.5rem; } }
+        .domain-anim { animation: domainPop 2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards; }
+        @keyframes domainPop { 0% { opacity: 0; transform: translate(-50%, -40%) scale(1.5); filter: blur(10px); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0px); } 80% { opacity: 1; transform: translate(-50%, -50%) scale(1); filter: blur(0px); } 100% { opacity: 0; transform: translate(-50%, -60%) scale(0.8); filter: blur(10px); } }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="screen-flash"></div>
+    <div id="joystick-zone"><div id="joystick-knob"></div></div>
+
+    <div id="ui-layer" class="flex flex-col justify-between p-3 sm:p-4">
+        <!-- Top HUD -->
+        <div class="flex justify-between items-start interactive">
+            <div class="glass-panel p-2.5 sm:p-3 text-center min-w-[110px]">
+                <div class="text-[11px] text-yellow-300 font-bold">呪力 ポイント</div>
+                <div id="currency-display" class="text-lg sm:text-xl font-black text-yellow-400">1500</div>
+                <button class="w-full mt-1.5 py-1.5 px-3 bg-gradient-to-r from-yellow-500 to-amber-600 text-black font-black text-xs rounded-lg shadow-md hover:brightness-110 active:scale-95" onclick="window.openMenu('gacha')">ガチャ / 陣営</button>
+            </div>
+            
+            <div class="flex flex-col items-center relative">
+                <div class="absolute -top-3 sm:-top-4 w-full flex justify-center pointer-events-none">
+                    <div class="glass-panel px-3 py-0.5 text-yellow-300 font-black text-[10px] sm:text-xs tracking-widest shadow-[0_0_10px_rgba(255,215,0,0.5)]">
+                        STAGE <span id="stage-level-num" class="text-sm sm:text-base">1</span>
+                    </div>
+                </div>
+                <button class="glass-panel px-3.5 py-1.5 text-center border-cyan-400/60 hover:border-cyan-300 mt-3" onclick="window.openMenu('char')">
+                    <div class="text-[10px] text-cyan-300 font-bold tracking-wider">術師 (変更▼)</div>
+                    <div id="player-name-hud" class="text-base sm:text-lg font-black text-white tracking-widest">虎杖 悠仁</div>
+                    <div id="player-level-hud" class="text-xs text-yellow-300 font-bold">Lv.1</div>
+                </button>
+                <div class="player-hp-outer">
+                    <div class="player-hp-inner" id="player-hp-fill"></div>
+                </div>
+            </div>
+            
+            <div class="glass-panel p-2.5 sm:p-3 text-right min-w-[130px]">
+                <div id="boss-title-hud" class="text-xs text-red-400 font-black">両面宿儺 (BOSS)</div>
+                <div class="text-xs text-gray-200 font-mono mt-0.5"><span id="boss-hp-num">3500</span> / <span id="boss-hp-max">3500</span></div>
+                <div class="hp-bar-outer mt-1">
+                    <div class="hp-bar-inner" id="boss-hp-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="quote-display" class="text-center text-yellow-200 text-base sm:text-xl font-bold italic mb-4 drop-shadow-[0_2px_10px_rgba(0,0,0,1)] opacity-0 transition-opacity duration-300 pointer-events-none"></div>
+
+        <div id="action-buttons" class="interactive"></div>
+        
+        <!-- 設定ボタン追加 -->
+        <button class="absolute top-4 right-4 glass-panel p-2 interactive hover:bg-white/20" onclick="window.openSettings()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffd700" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
+    </div>
+
+    <!-- Modals -->
+    <div id="menu-modal" class="modal-overlay">
+        <div class="modal-content relative">
+            <span class="close-btn" onclick="window.closeMenu()">×</span>
+            <div class="flex justify-center gap-4 mb-4 border-b border-gray-700 pb-2">
+                <button id="tab-btn-char" class="text-base sm:text-lg font-black px-4 py-1 border-b-2 border-yellow-400 text-yellow-400" onclick="window.switchTab('char')">所持術師</button>
+                <button id="tab-btn-gacha" class="text-base sm:text-lg font-black px-4 py-1 border-b-2 border-transparent text-gray-400" onclick="window.switchTab('gacha')">呪術抽出 (ガチャ)</button>
+            </div>
+
+            <div id="tab-char-content" class="block">
+                <h3 class="text-xs font-bold text-gray-300 mb-2">使用するキャラクターを選択してください</h3>
+                <div id="char-grid" class="grid grid-cols-2 gap-2.5 max-h-72 overflow-y-auto p-1"></div>
+            </div>
+
+            <div id="tab-gacha-content" class="hidden">
+                <h3 class="text-sm font-bold text-yellow-300 mb-1">特級呪物・術師抽出</h3>
+                <p class="text-xs text-gray-300 mb-3">被ったキャラクターは自動でレベルアップ強化！</p>
+                <div class="flex justify-center gap-2 sm:gap-4 my-3">
+                    <button class="px-3 sm:px-6 py-3 bg-gradient-to-r from-gray-400 to-gray-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-lg hover:scale-105 active:scale-95" onclick="window.pullGacha(1)">1回 (500 Pt)</button>
+                    <button class="px-3 sm:px-6 py-3 bg-gradient-to-r from-yellow-400 via-amber-500 to-red-500 text-black font-black text-xs sm:text-sm rounded-xl shadow-lg hover:scale-105 active:scale-95" onclick="window.pullGacha(10)">10連 (5000 Pt)</button>
+                </div>
+                <button class="text-xs text-cyan-400 underline" onclick="window.toggleRates()">提供割合を確認</button>
+                <div id="rates-box" class="hidden text-xs text-left bg-black/70 p-2.5 rounded-lg border border-gray-700 mt-2 max-h-32 overflow-y-auto">
+                    <div class="text-cyan-300 font-bold">★ UR (2%): 五条 悟</div>
+                    <div class="text-purple-400 font-bold">★ SSR (13%): 乙骨 憂太, 七海 建人</div>
+                    <div class="text-yellow-400 font-bold">★ SR (35%): 伏黒 恵, 釘崎 野薔薇</div>
+                    <div class="text-green-400 font-bold">★ R (50%): 虎杖 悠仁</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="gacha-animation" class="interactive">
+        <div class="gacha-bg-glow"></div>
+        <canvas id="gacha-canvas"></canvas>
+        
+        <div id="gacha-level-container">
+            <div class="gacha-level-title">呪力共鳴 期待度</div>
+            <div id="gacha-level-display" class="gacha-level-num">LEVEL 1 / 10</div>
+            <div id="gacha-cutin-display" class="gacha-cutin mt-1"></div>
+        </div>
+
+        <div class="gacha-orb" id="gacha-orb"></div>
+        <h1 id="gacha-result-text" class="mt-4 opacity-0 transition-all duration-500 transform scale-50"></h1>
+        
+        <button class="mt-6 hidden text-base font-black px-10 py-4 bg-gradient-to-r from-yellow-400 via-amber-400 to-red-500 text-black rounded-xl shadow-[0_0_30px_rgba(255,215,0,0.8)] hover:scale-105 active:scale-95 cursor-pointer" id="gacha-close-btn" style="z-index: 350; pointer-events: auto;" onclick="window.closeGacha()">確定</button>
+    </div>
+
+    <div id="game-over-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h2 class="text-3xl font-black text-red-500 mb-2 drop-shadow-[0_0_10px_red]">敗 北</h2>
+            <p class="text-sm text-gray-300 mb-6">特級呪霊・呪詛師の圧倒的な力の前に叩き伏せられた...</p>
+            <button class="px-8 py-3 bg-red-600 font-black text-white rounded-xl shadow-lg hover:bg-red-500" onclick="window.resetMatch()">再戦する</button>
+        </div>
+    </div>
+
+    <div id="victory-modal" class="modal-overlay">
+        <div class="modal-content">
+            <h2 id="victory-boss-title" class="text-3xl font-black text-yellow-400 mb-2 drop-shadow-[0_0_12px_gold]">祓除完了！</h2>
+            <p class="text-sm text-gray-300 mb-4">強力なボスを退けた！ ボーナス呪力 +3000 Pt 獲得！</p>
+            <button class="px-8 py-3 bg-gradient-to-r from-yellow-400 to-amber-500 font-black text-black rounded-xl shadow-lg hover:brightness-110" onclick="window.resetMatch()">次の強敵へ (ランダム)</button>
+        </div>
+    </div>
+
+    <!-- 設定モーダル追加 -->
+    <div id="settings-modal" class="modal-overlay">
+        <div class="modal-content relative">
+            <span class="close-btn" onclick="window.closeSettings()">×</span>
+            <h2 class="text-xl font-black text-white mb-4 border-b border-gray-600 pb-2">設 定</h2>
+            <div class="text-left mb-6">
+                <label class="block text-sm text-yellow-300 font-bold mb-2">カメラ・視点移動の感度: <span id="sens-val-display" class="text-white">1.0</span>x</label>
+                <input type="range" id="camera-sensitivity-slider" min="0.1" max="3.0" step="0.1" value="1.0" class="w-full accent-cyan-400" oninput="window.updateSensitivity(this.value)">
+            </div>
+            <button class="px-8 py-2 bg-gray-700 font-black text-white rounded-xl shadow-lg hover:bg-gray-600" onclick="window.closeSettings()">閉じる</button>
+        </div>
+    </div>
+
+    <script>
+        const CHARACTERS = {
+            'yuji': { id: 'yuji', name: '虎杖 悠仁', color: 0xff2244, hairColor: 0xff6688, rarity: 'R', quote: '生き様で後悔はしたくない！', skills: [
+                { name: '体術', damage: 60, cd: 0.6, effect: 'punch', size: 55 },
+                { name: '逕庭拳', damage: 160, cd: 1.0, effect: 'punch', size: 65 },
+                { name: '卍蹴り', damage: 300, cd: 2.5, effect: 'kick', size: 65 },
+                { name: '黒閃', damage: 560, cd: 4.5, effect: 'blackflash', size: 75 }
+            ]},
+            'megumi': { id: 'megumi', name: '伏黒 恵', color: 0x2266ff, hairColor: 0x112244, rarity: 'SR', quote: '不平等に人を救う！', skills: [
+                { name: '呪具格闘', damage: 70, cd: 0.7, effect: 'slash', size: 55 },
+                { name: '玉犬「渾」', damage: 210, cd: 1.8, effect: 'wolf', size: 65 },
+                { name: '鵺', damage: 360, cd: 3.5, effect: 'nue', size: 65 },
+                { name: '嵌合暗翳庭', damage: 720, cd: 6.5, effect: 'shadow', size: 75 }
+            ]},
+            'nobara': { id: 'nobara', name: '釘崎 野薔薇', color: 0xff8800, hairColor: 0xff8833, rarity: 'SR', quote: '私が私であるためだもの！', skills: [
+                { name: '釘飛ばし', damage: 85, cd: 0.8, effect: 'nail', size: 55 },
+                { name: '簪 (かんざし)', damage: 240, cd: 2.0, effect: 'nail', size: 65 },
+                { name: '共鳴り', damage: 620, cd: 5.0, effect: 'resonance', size: 75 }
+            ]},
+            'nanami': { id: 'nanami', name: '七海 建人', color: 0xffcc00, hairColor: 0xddbb55, rarity: 'SSR', quote: 'ここからは時間外労働です', skills: [
+                { name: '鉈斬り', damage: 100, cd: 0.9, effect: 'slash', size: 55 },
+                { name: '十劃呪法', damage: 320, cd: 2.0, effect: 'ratio', size: 65 },
+                { name: '瓦落瓦落', damage: 780, cd: 5.5, effect: 'collapse', size: 75 }
+            ]},
+            'okkotsu': { id: 'okkotsu', name: '乙骨 憂太', color: 0xaa00ff, hairColor: 0x222233, rarity: 'SSR', quote: '失礼だな 純愛だよ', skills: [
+                { name: '刀斬り', damage: 110, cd: 0.8, effect: 'slash', size: 55 },
+                { name: '刀閃', damage: 300, cd: 1.5, effect: 'slash', size: 65 },
+                { name: '呪言「止まれ」', damage: 480, cd: 4.0, effect: 'speech', size: 65 },
+                { name: 'リカ完全顕現', damage: 1000, cd: 7.5, effect: 'rika', size: 75 }
+            ]},
+            'gojo': { id: 'gojo', name: '五条 悟', color: 0x00ffff, hairColor: 0xffffff, rarity: 'UR', quote: '大丈夫。僕 最強だから', skills: [
+                { name: '体術', damage: 150, cd: 0.6, effect: 'punch', size: 55 },
+                { name: '術式順転「蒼」', damage: 380, cd: 1.8, effect: 'blue', size: 65 },
+                { name: '術式反転「赫」', damage: 600, cd: 3.2, effect: 'red', size: 65 },
+                { name: '虚式「茈」', damage: 920, cd: 5.5, effect: 'purple', size: 65 },
+                { name: '無量空処', damage: 1700, cd: 10.0, effect: 'domain_gojo', size: 80 }
+            ]}
+        };
+
+        const BOSS_TYPES = {
+            'sukuna': {
+                id: 'sukuna', name: '両面宿儺', color: 0xff0033, hairColor: 0xff4477, maxHp: 3800,
+                skills: [
+                    { name: '解', damage: 85, cd: 2.2, type: 'projectile', speed: 22, range: 30 },
+                    { name: '捌', damage: 130, cd: 4.0, type: 'dash_melee', range: 4.5 },
+                    { name: '領域展開「伏魔御廚子」', damage: 300, cd: 12.0, type: 'domain', radius: 20 }
+                ]
+            },
+            'jogo': {
+                id: 'jogo', name: '漏壺', color: 0xff5500, hairColor: 0x661100, maxHp: 3200,
+                skills: [
+                    { name: '火噴か', damage: 75, cd: 1.8, type: 'projectile', speed: 20, range: 28 },
+                    { name: '火口爆破', damage: 140, cd: 4.5, type: 'aoe', radius: 7 },
+                    { name: '領域展開「蓋棺鉄囲山」', damage: 260, cd: 12.0, type: 'domain', radius: 20 }
+                ]
+            },
+            'hanami': {
+                id: 'hanami', name: '花御', color: 0x22aa33, hairColor: 0x113311, maxHp: 4500,
+                skills: [
+                    { name: '呪種', damage: 70, cd: 2.0, type: 'projectile', speed: 18, range: 25 },
+                    { name: '木塊強襲', damage: 110, cd: 3.8, type: 'dash_melee', range: 5.0 },
+                    { name: '領域展開「朶頤光海」', damage: 220, cd: 12.0, type: 'domain', radius: 20 }
+                ]
+            },
+            'mahito': {
+                id: 'mahito', name: '真人', color: 0x9966cc, hairColor: 0x332244, maxHp: 3500,
+                skills: [
+                    { name: '多重魂', damage: 90, cd: 2.4, type: 'projectile', speed: 24, range: 30 },
+                    { name: '幾魂異体', damage: 120, cd: 4.2, type: 'dash_melee', range: 4.0 },
+                    { name: '領域展開「自閉円頓裹」', damage: 280, cd: 12.0, type: 'domain', radius: 20 }
+                ]
+            }
+        };
+
+        const GameState = {
+            stageLevel: 1,
+            currency: 1500,
+            unlocked: { 'yuji': 1 },
+            currentChar: 'yuji',
+            playerHp: 1000, maxPlayerHp: 1000,
+            currentBossKey: 'sukuna',
+            bossHp: 3800, maxBossHp: 3800,
+            isPaused: false,
+            keys: { w: false, a: false, s: false, d: false },
+            joystick: { active: false, x: 0, y: 0 },
+            cameraAngle: 0, 
+            cameraPitch: 0.25,
+            cameraDistance: 12.0,
+            cameraSensitivity: 1.0, // 追加: カメラ感度
+            cameraShake: 0,         // 追加: カメラシェイクの強度
+            playerPos: { x: 0, z: 10 },
+            bossPos: { x: 0, z: -10 },
+            cooldowns: {},
+            bossCooldowns: {},
+            bossBullets: [],
+            playerBullets: [],
+            bossActionTimer: 0,
+            playerAnim: { time: 0, type: '', duration: 0.4 }, // 拡張
+            bossAnim: { time: 0, type: '', duration: 0.5 },   // 拡張
+            playerWalkTime: 0,
+            bossWalkTime: 0
+        };
+
+        const STAGE_THEMES = [
+            { name: '夜の廃墟', bg: 0x0d071a, fog: 0x0d071a, floor: 0x1a0d33, grid1: 0x00ffff, grid2: 0xff0055, pillar: 0x331144, pEmissive: 0xff0055, pLight: 0xff0055, ambient: 1.4, dirLight: 0xffddaa },
+            { name: '渋谷事変', bg: 0x1a0505, fog: 0x1a0505, floor: 0x221111, grid1: 0xff4400, grid2: 0xff0000, pillar: 0x441111, pEmissive: 0xffaa00, pLight: 0xff3300, ambient: 1.0, dirLight: 0xff4444 },
+            { name: '伏魔御廚子風', bg: 0x000000, fog: 0x050000, floor: 0x330000, grid1: 0xff0000, grid2: 0x880000, pillar: 0x550000, pEmissive: 0xff0000, pLight: 0xff0000, ambient: 0.8, dirLight: 0xff0000 },
+            { name: '無量空処風', bg: 0x000511, fog: 0x000511, floor: 0x001133, grid1: 0x00ffff, grid2: 0x0088ff, pillar: 0x002255, pEmissive: 0x00ffff, pLight: 0x00ffff, ambient: 1.5, dirLight: 0xccffff },
+            { name: '死滅回游', bg: 0x111111, fog: 0x111111, floor: 0x222222, grid1: 0x00ff00, grid2: 0x005500, pillar: 0x113311, pEmissive: 0x00ff00, pLight: 0x00ff00, ambient: 1.2, dirLight: 0xddffdd }
+        ];
+
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0d071a);
+        scene.fog = new THREE.FogExp2(0x0d071a, 0.012);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        const clock = new THREE.Clock();
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 1.4);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffddaa, 1.8);
+        dirLight.position.set(20, 40, 20);
+        scene.add(dirLight);
+
+        const floorGeo = new THREE.PlaneGeometry(100, 100);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x1a0d33, roughness: 0.5, metalness: 0.2 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        scene.add(floor);
+
+        let grid = new THREE.GridHelper(100, 30, 0x00ffff, 0xff0055);
+        grid.position.y = 0.02;
+        scene.add(grid);
+
+        const pillars = []; // 追加: 柱とライトの参照保持用
+        [[-45,-45],[45,-45],[-45,45],[45,45]].forEach(pos => {
+            const pMat = new THREE.MeshStandardMaterial({ color: 0x331144, emissive: 0xff0055, emissiveIntensity: 0.4 });
+            const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.5, 12, 16), pMat);
+            pillar.position.set(pos[0], 6, pos[1]);
+            scene.add(pillar);
+            const pLight = new THREE.PointLight(0xff0055, 2.5, 15);
+            pLight.position.set(pos[0], 10, pos[1]);
+            scene.add(pLight);
+            pillars.push({ mesh: pillar, mat: pMat, light: pLight });
+        });
+
+        function createCharacterModel(charData) {
+            const group = new THREE.Group();
+            const mainMat = new THREE.MeshStandardMaterial({ color: charData.color, roughness: 0.4, metalness: 0.3 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffdbac, roughness: 0.6 });
+            const hairMat = new THREE.MeshStandardMaterial({ color: charData.hairColor || charData.color, roughness: 0.5 });
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), skinMat);
+            head.position.y = 2.6;
+            group.add(head);
+
+            const hair = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.4, 0.98), hairMat);
+            hair.position.y = 3.05;
+            group.add(hair);
+
+            const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.05), eyeMat);
+            eyeL.position.set(-0.2, 2.65, 0.46);
+            const eyeR = eyeL.clone(); eyeR.position.x = 0.2;
+            group.add(eyeL); group.add(eyeR);
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 0.65), mainMat);
+            body.position.y = 1.5;
+            group.add(body);
+
+            const armGeo = new THREE.BoxGeometry(0.38, 1.1, 0.38);
+            const armL = new THREE.Mesh(armGeo, mainMat); armL.position.set(-0.78, 1.4, 0);
+            const armR = new THREE.Mesh(armGeo, mainMat); armR.position.set(0.78, 1.4, 0);
+            group.add(armL); group.add(armR);
+
+            const legGeo = new THREE.BoxGeometry(0.44, 1.1, 0.44);
+            const legL = new THREE.Mesh(legGeo, mainMat); legL.position.set(-0.28, 0.55, 0);
+            const legR = new THREE.Mesh(legGeo, mainMat); legR.position.set(0.28, 0.55, 0);
+            group.add(legL); group.add(legR);
+
+            group.userData = { armL, armR, legL, legR, body, head };
+
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(1.0, 1.4, 32),
+                new THREE.MeshBasicMaterial({ color: charData.color, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.03;
+            group.add(ring);
+
+            return group;
+        }
+
+        function createBossModel(bossData) {
+            const group = new THREE.Group();
+            const bodyMat = new THREE.MeshStandardMaterial({ color: bossData.color, roughness: 0.3, emissive: bossData.color, emissiveIntensity: 0.3 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xddc0a8, roughness: 0.5 });
+            const hairMat = new THREE.MeshStandardMaterial({ color: bossData.hairColor, roughness: 0.4 });
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), skinMat);
+            head.position.y = 2.8;
+            group.add(head);
+
+            if (bossData.id === 'jogo') {
+                // Volcano head feature
+                const volcano = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.55, 0.8, 12), new THREE.MeshStandardMaterial({ color: 0x221100 }));
+                volcano.position.y = 3.5;
+                group.add(volcano);
+            } else {
+                const hair = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.4, 1.1), hairMat);
+                hair.position.y = 3.35;
+                group.add(hair);
+            }
+
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+            [-0.22, 0.22].forEach(x => {
+                const eye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.06), eyeMat);
+                eye.position.set(x, 2.85, 0.52);
+                group.add(eye);
+            });
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 0.8), bodyMat);
+            body.position.y = 1.65;
+            group.add(body);
+
+            const armGeo = new THREE.BoxGeometry(0.45, 1.3, 0.45);
+            const armL = new THREE.Mesh(armGeo, bodyMat); armL.position.set(-0.95, 1.55, 0);
+            const armR = new THREE.Mesh(armGeo, bodyMat); armR.position.set(0.95, 1.55, 0);
+            group.add(armL); group.add(armR);
+
+            const legGeo = new THREE.BoxGeometry(0.5, 1.2, 0.5);
+            const legL = new THREE.Mesh(legGeo, bodyMat); legL.position.set(-0.35, 0.6, 0);
+            const legR = new THREE.Mesh(legGeo, bodyMat); legR.position.set(0.35, 0.6, 0);
+            group.add(legL); group.add(legR);
+
+            group.userData = { armL, armR, legL, legR, body, head };
+
+            const ring = new THREE.Mesh(
+                new THREE.RingGeometry(1.4, 2.0, 32),
+                new THREE.MeshBasicMaterial({ color: bossData.color, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = 0.04;
+            group.add(ring);
+
+            return group;
+        }
+
+        // Initialize Entities
+        let playerGroup = createCharacterModel(CHARACTERS[GameState.currentChar]);
+        playerGroup.position.set(GameState.playerPos.x, 0, GameState.playerPos.z);
+        scene.add(playerGroup);
+
+        const playerLight = new THREE.PointLight(CHARACTERS[GameState.currentChar].color, 3.0, 22);
+        playerLight.position.y = 2;
+        playerGroup.add(playerLight);
+
+        let bossGroup = createBossModel(BOSS_TYPES[GameState.currentBossKey]);
+        bossGroup.position.set(GameState.bossPos.x, 0, GameState.bossPos.z);
+        bossGroup.scale.set(1.4, 1.4, 1.4);
+        scene.add(bossGroup);
+
+        const bossLight = new THREE.PointLight(BOSS_TYPES[GameState.currentBossKey].color, 3.5, 25);
+        bossLight.position.y = 2;
+        bossGroup.add(bossLight);
+
+        let activeVfx = [];
+
+        let activeTouchId = null, cameraTouchId = null;
+        let joystickStart = { x: 0, y: 0 };
+        let prevCameraTouch = { x: 0, y: 0 };
+        let isMouseDown = false, prevMouse = { x: 0, y: 0 };
+
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (k in GameState.keys) GameState.keys[k] = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            if (k in GameState.keys) GameState.keys[k] = false;
+        });
+
+        container.addEventListener('mousedown', (e) => {
+            isMouseDown = true;
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (!isMouseDown) return;
+            const dx = e.clientX - prevMouse.x;
+            const dy = e.clientY - prevMouse.y;
+            GameState.cameraAngle -= dx * 0.005 * GameState.cameraSensitivity;
+            GameState.cameraPitch = Math.max(-0.2, Math.min(1.2, GameState.cameraPitch + dy * 0.005 * GameState.cameraSensitivity));
+            prevMouse = { x: e.clientX, y: e.clientY };
+        });
+        window.addEventListener('mouseup', () => isMouseDown = false);
+
+        window.addEventListener('wheel', (e) => {
+            GameState.cameraDistance = Math.max(6, Math.min(22, GameState.cameraDistance + e.deltaY * 0.01));
+        });
+
+        document.body.addEventListener('touchstart', (e) => {
+            if (e.target.closest('.interactive') || e.target.closest('.modal-content')) return;
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const touch = e.changedTouches[i];
+                if (touch.clientX < window.innerWidth / 2 && activeTouchId === null) {
+                    activeTouchId = touch.identifier;
+                    joystickStart = { x: touch.clientX, y: touch.clientY };
+                    const zone = document.getElementById('joystick-zone');
+                    zone.style.display = 'block';
+                    zone.style.left = `${touch.clientX - 60}px`;
+                    zone.style.top = `${touch.clientY - 60}px`;
+                    document.getElementById('joystick-knob').style.transform = 'translate(-50%, -50%)';
+                    GameState.joystick.active = true;
+                } else if (touch.clientX >= window.innerWidth / 2 && cameraTouchId === null) {
+                    cameraTouchId = touch.identifier;
+                    prevCameraTouch = { x: touch.clientX, y: touch.clientY };
+                }
+            }
+        }, { passive: false });
+
+        document.body.addEventListener('touchmove', (e) => {
+            if (e.target.closest('.interactive') || e.target.closest('.modal-content')) return;
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const touch = e.changedTouches[i];
+                if (touch.identifier === activeTouchId) {
+                    let dx = touch.clientX - joystickStart.x;
+                    let dy = touch.clientY - joystickStart.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    const maxD = 40;
+                    if (dist > maxD) { dx = (dx/dist)*maxD; dy = (dy/dist)*maxD; }
+                    document.getElementById('joystick-knob').style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+                    GameState.joystick.x = dx / maxD;
+                    GameState.joystick.y = dy / maxD;
+                } else if (touch.identifier === cameraTouchId) {
+                    const dx = touch.clientX - prevCameraTouch.x;
+                    const dy = touch.clientY - prevCameraTouch.y;
+                    GameState.cameraAngle -= dx * 0.005 * GameState.cameraSensitivity;
+                    GameState.cameraPitch = Math.max(-0.2, Math.min(1.2, GameState.cameraPitch + dy * 0.005 * GameState.cameraSensitivity));
+                    prevCameraTouch = { x: touch.clientX, y: touch.clientY };
+                }
+            }
+        }, { passive: false });
+
+        const endTouch = (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const id = e.changedTouches[i].identifier;
+                if (id === activeTouchId) {
+                    activeTouchId = null;
+                    document.getElementById('joystick-zone').style.display = 'none';
+                    GameState.joystick.active = false;
+                    GameState.joystick.x = 0; GameState.joystick.y = 0;
+                } else if (id === cameraTouchId) {
+                    cameraTouchId = null;
+                }
+            }
+        };
+        document.body.addEventListener('touchend', endTouch);
+        document.body.addEventListener('touchcancel', endTouch);
+
+        function flash(colorStr = 'rgba(255,255,255,0.8)') {
+            const el = document.getElementById('screen-flash');
+            el.style.backgroundColor = colorStr;
+            el.style.opacity = '1';
+            setTimeout(() => el.style.opacity = '0', 150);
+        }
+
+        // カメラシェイク用の関数を追加
+        function shakeScreen(intensity = 1.0) {
+            GameState.cameraShake = Math.max(GameState.cameraShake, intensity);
+        }
+
+        function showQuote(txt) {
+            const q = document.getElementById('quote-display');
+            q.innerText = txt;
+            q.style.opacity = '1';
+            setTimeout(() => q.style.opacity = '0', 2500);
+        }
+
+        function spawnDamageText(val, pos, isBossTarget = true) {
+            const div = document.createElement('div');
+            div.className = 'dmg-text';
+            div.innerText = val;
+            div.style.color = isBossTarget ? '#ffcc00' : '#ff3366';
+            
+            const p = pos.clone().project(camera);
+            const x = (p.x * .5 + .5) * window.innerWidth;
+            const y = (-(p.y * .5) + .5) * window.innerHeight;
+            div.style.left = `${x}px`;
+            div.style.top = `${y}px`;
+            document.body.appendChild(div);
+            setTimeout(() => div.remove(), 800);
+        }
+
+        function updateHudUI() {
+            const char = CHARACTERS[GameState.currentChar];
+            const boss = BOSS_TYPES[GameState.currentBossKey];
+
+            document.getElementById('stage-level-num').innerText = GameState.stageLevel;
+            document.getElementById('player-name-hud').innerText = char.name;
+            document.getElementById('player-level-hud').innerText = `Lv.${GameState.unlocked[char.id] || 1}`;
+            document.getElementById('currency-display').innerText = GameState.currency;
+            
+            document.getElementById('boss-title-hud').innerText = `${boss.name} (BOSS)`;
+            document.getElementById('boss-hp-num').innerText = Math.ceil(GameState.bossHp);
+            document.getElementById('boss-hp-max').innerText = GameState.maxBossHp;
+            document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (GameState.bossHp / GameState.maxBossHp) * 100)}%`;
+            document.getElementById('player-hp-fill').style.width = `${Math.max(0, (GameState.playerHp / GameState.maxPlayerHp) * 100)}%`;
+
+            const btnBox = document.getElementById('action-buttons');
+            if (btnBox.children.length === 0 || btnBox.dataset.char !== char.id) {
+                btnBox.dataset.char = char.id;
+                btnBox.innerHTML = '';
+                char.skills.forEach((skill) => {
+                    const btn = document.createElement('button');
+                    btn.className = 'action-btn';
+                    btn.dataset.skillName = skill.name;
+                    btn.style.width = `${skill.size || 65}px`;
+                    btn.style.height = `${skill.size || 65}px`;
+                    
+                    btn.innerHTML = `
+                        <span class="text-xs font-black z-10">${skill.name}</span>
+                        <div class="cd-mask" id="cd-mask-${skill.name.replace(/\s+/g, '_')}"></div>
+                    `;
+                    
+                    const trigger = (e) => {
+                        e.preventDefault(); e.stopPropagation();
+                        useSkill(skill);
+                    };
+                    btn.addEventListener('touchstart', trigger, { passive: false });
+                    btn.addEventListener('click', trigger);
+                    btnBox.appendChild(btn);
+                });
+            }
+        }
+
+        function updateCooldownsDisplay() {
+            const char = CHARACTERS[GameState.currentChar];
+            const now = Date.now();
+
+            char.skills.forEach((skill) => {
+                const maskEl = document.getElementById(`cd-mask-${skill.name.replace(/\s+/g, '_')}`);
+                if (!maskEl) return;
+
+                const lastUsed = GameState.cooldowns[skill.name] || 0;
+                const duration = skill.cd * 1000;
+                const elapsed = now - lastUsed;
+
+                if (elapsed < duration) {
+                    const remainSec = ((duration - elapsed) / 1000).toFixed(1);
+                    maskEl.style.opacity = '1';
+                    maskEl.innerText = `${remainSec}s`;
+                } else {
+                    maskEl.style.opacity = '0';
+                    maskEl.innerText = '';
+                }
+            });
+        }
+
+        function showDomainText(text, color) {
+            const div = document.createElement('div');
+            div.className = 'domain-text domain-anim';
+            div.innerHTML = text.replace('「', '<br>「');
+            div.style.textShadow = `0 0 20px #fff, 0 0 40px ${color}, 0 0 80px ${color}`;
+            document.body.appendChild(div);
+            setTimeout(() => div.remove(), 2500);
+        }
+
+        function applyDamageToBoss(dmg) {
+            if (GameState.bossHp <= 0) return;
+            GameState.bossHp -= dmg;
+            GameState.currency += Math.floor(dmg * 0.5);
+            spawnDamageText(`-${dmg}`, bossGroup.position, true);
+
+            if (GameState.bossHp <= 0) {
+                GameState.bossHp = 0;
+                flash('rgba(255,215,0,0.9)');
+                shakeScreen(2.5); // ボス撃破時の大揺れ
+                GameState.currency += 3000;
+                document.getElementById('victory-boss-title').innerText = `${BOSS_TYPES[GameState.currentBossKey].name} 祓除完了！`;
+                document.getElementById('victory-modal').style.display = 'flex';
+                
+                // 勝利時にステージレベルアップ
+                GameState.stageLevel++;
+            }
+            updateHudUI();
+        }
+
+        function useSkill(skill) {
+            if (GameState.isPaused || GameState.bossHp <= 0 || GameState.playerHp <= 0) return;
+            const now = Date.now();
+            if (GameState.cooldowns[skill.name] && now - GameState.cooldowns[skill.name] < skill.cd * 1000) return;
+            GameState.cooldowns[skill.name] = now;
+
+            showQuote(skill.name + "！！");
+            const lv = GameState.unlocked[CHARACTERS[GameState.currentChar].id] || 1;
+            const dmg = Math.floor(skill.damage * (1 + (lv - 1) * 0.35));
+
+            GameState.playerAnim.time = 0.5; // アニメーション時間を少し長く
+            GameState.playerAnim.duration = 0.5;
+            GameState.playerAnim.type = skill.effect;
+            
+            const dir = new THREE.Vector3().subVectors(bossGroup.position, playerGroup.position);
+            playerGroup.rotation.y = Math.atan2(dir.x, dir.z);
+
+            if (skill.name.includes('領域') || skill.name === '無量空処' || skill.name === '嵌合暗翳庭') {
+                showDomainText(`領域展開<br>「${skill.name}」`, CHARACTERS[GameState.currentChar].color);
+                activateDomainVfx(skill.effect, playerGroup.position, CHARACTERS[GameState.currentChar].color);
+                setTimeout(() => applyDamageToBoss(dmg * 2), 1500);
+            } else if (['purple', 'blue', 'red', 'nue', 'nail'].includes(skill.effect)) {
+                shootPlayerProjectile(skill, dmg, dir.normalize());
+            } else {
+                createVfx(skill.effect, bossGroup.position, dir.normalize());
+                setTimeout(() => applyDamageToBoss(dmg), 250);
+            }
+        }
+
+        function shootPlayerProjectile(skill, dmg, dir) {
+            const color = CHARACTERS[GameState.currentChar].color;
+            const isPurple = skill.effect === 'purple';
+            const size = isPurple ? 3.5 : 1.5;
+            const coreColor = isPurple ? 0xffffff : color;
+            const glowColor = isPurple ? 0x9900ff : color;
+
+            const bulletGroup = new THREE.Group();
+            bulletGroup.position.copy(playerGroup.position);
+            bulletGroup.position.y += 2.0;
+
+            const bullet = new THREE.Mesh(
+                new THREE.SphereGeometry(size, 32, 32),
+                new THREE.MeshStandardMaterial({ color: coreColor, emissive: glowColor, emissiveIntensity: 2.0, transparent: true, opacity: 0.9 })
+            );
+            bulletGroup.add(bullet);
+            
+            // 周囲を回るエフェクト
+            const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(size + 0.5, 0.2, 16, 32),
+                new THREE.MeshBasicMaterial({ color: glowColor })
+            );
+            ring.rotation.x = Math.PI/2;
+            bulletGroup.add(ring);
+            
+            const pLight = new THREE.PointLight(glowColor, 4, 25);
+            bulletGroup.add(pLight);
+            scene.add(bulletGroup);
+
+            shakeScreen(isPurple ? 0.8 : 0.3);
+
+            GameState.playerBullets.push({
+                mesh: bulletGroup, ring: ring, dir: dir, speed: isPurple ? 40 : 35,
+                damage: dmg, life: 2.5, radius: size + 1.0, effect: skill.effect
+            });
+        }
+
+        function activateDomainVfx(effect, pos, colorHex) {
+            flash('rgba(255, 255, 255, 1.0)');
+            shakeScreen(2.0);
+            const geo = new THREE.SphereGeometry(40, 64, 64);
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: colorHex, emissive: colorHex, emissiveIntensity: 0.5,
+                side: THREE.BackSide, transparent: true, opacity: 0.9 
+            });
+            
+            if (effect === 'domain_gojo') { mat.color.setHex(0x000511); mat.emissive.setHex(0x000000); }
+            else if (effect === 'shadow') { mat.color.setHex(0x111111); mat.emissive.setHex(0x000000); }
+            else if (effect === 'domain_boss') { mat.color.setHex(colorHex); mat.emissive.setHex(colorHex); }
+            
+            const domainSphere = new THREE.Mesh(geo, mat);
+            domainSphere.position.copy(pos);
+            scene.add(domainSphere);
+
+            // 領域内のパーティクルをリッチに
+            for(let i=0; i<200; i++) {
+                const p = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.8}));
+                p.position.set((Math.random()-0.5)*70, Math.random()*30, (Math.random()-0.5)*70);
+                p.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, 0);
+                domainSphere.add(p);
+            }
+
+            let scale = 0.01;
+            const expand = setInterval(() => {
+                scale += 0.06;
+                domainSphere.scale.set(scale, scale, scale);
+                domainSphere.rotation.y += 0.02;
+                domainSphere.rotation.z += 0.01;
+                shakeScreen(1.5);
+                if (scale >= 1.0) {
+                    clearInterval(expand);
+                    shakeScreen(0);
+                }
+            }, 16);
+
+            setTimeout(() => {
+                let op = mat.opacity;
+                const fade = setInterval(() => {
+                    op -= 0.03;
+                    mat.opacity = op;
+                    if (op <= 0) {
+                        clearInterval(fade);
+                        scene.remove(domainSphere);
+                    }
+                }, 16);
+            }, 2500);
+        }
+
+        function createVfx(type, pos, dir = null) {
+            const color = CHARACTERS[GameState.currentChar] ? CHARACTERS[GameState.currentChar].color : 0xffffff;
+            const isBlackFlash = type === 'blackflash';
+            const pCount = isBlackFlash ? 250 : 100;
+            const intensity = isBlackFlash ? 1.5 : 0.5;
+
+            shakeScreen(intensity);
+            
+            if (isBlackFlash) {
+                flash('rgba(255,0,0,0.9)');
+                // 空間の歪みのようなリング
+                for(let i=0; i<3; i++) {
+                    const r = new THREE.Mesh(
+                        new THREE.RingGeometry(0.1, 4+i*2, 32),
+                        new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+                    );
+                    r.position.copy(pos);
+                    r.position.y = 2.5;
+                    r.lookAt(camera.position);
+                    scene.add(r);
+                    activeVfx.push({ mesh: r, vel: new THREE.Vector3(), life: 0.3, isDistortion: true });
+                }
+            } else {
+                flash('rgba(255,255,255,0.7)');
+            }
+
+            // スラッシュエフェクト（刀や打撃の軌跡）
+            if (['slash', 'punch', 'kick', 'ratio'].includes(type) && dir) {
+                const slashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+                const slashGeo = new THREE.PlaneGeometry(8, 1.5);
+                const slash = new THREE.Mesh(slashGeo, slashMat);
+                slash.position.copy(pos);
+                slash.position.y = 2.5;
+                // 敵の方向に向ける
+                slash.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI/2;
+                slash.rotation.z = (Math.random() - 0.5) * Math.PI;
+                scene.add(slash);
+                activeVfx.push({ mesh: slash, vel: dir.clone().multiplyScalar(5), life: 0.2, isSlash: true });
+            }
+
+            // パーティクル大爆発
+            for (let i = 0; i < pCount; i++) {
+                let pColor = color;
+                let emColor = color;
+                if (isBlackFlash) {
+                    const r = Math.random();
+                    pColor = r > 0.5 ? 0x000000 : (r > 0.2 ? 0xff0033 : 0xffffff);
+                    emColor = r > 0.5 ? 0x000000 : 0xff0033;
+                }
+                
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.4, 0.4, 0.4), // 球からキューブに変更して破片っぽく
+                    new THREE.MeshStandardMaterial({ color: pColor, emissive: emColor, emissiveIntensity: 2.0 })
+                );
+                mesh.position.copy(pos);
+                mesh.position.x += (Math.random()-0.5)*3;
+                mesh.position.y += Math.random()*5.0;
+                mesh.position.z += (Math.random()-0.5)*3;
+                
+                // ランダムな回転を持たせる
+                mesh.rotation.set(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
+                
+                scene.add(mesh);
+
+                const speed = isBlackFlash ? 30 : 20;
+                const vel = new THREE.Vector3((Math.random()-0.5)*speed, (Math.random()-0.2)*speed, (Math.random()-0.5)*speed);
+                if (dir && !isBlackFlash && Math.random() > 0.5) {
+                    // 方向性を持たせる
+                    vel.addScaledVector(dir, speed * 0.5);
+                }
+
+                activeVfx.push({ 
+                    mesh, vel, life: isBlackFlash ? 1.0 + Math.random()*0.5 : 0.6 + Math.random()*0.4, 
+                    rotSpeed: new THREE.Vector3(Math.random()*10, Math.random()*10, Math.random()*10)
+                });
+            }
+            
+            // 光源の瞬間追加
+            const pLight = new THREE.PointLight(isBlackFlash ? 0xff0000 : color, isBlackFlash ? 8 : 4, 30);
+            pLight.position.copy(pos);
+            pLight.position.y = 3;
+            scene.add(pLight);
+            activeVfx.push({ mesh: pLight, vel: new THREE.Vector3(), life: isBlackFlash ? 0.3 : 0.2, isLight: true });
+        }
+
+        function updateBossAI(delta) {
+            if (GameState.bossHp <= 0 || GameState.playerHp <= 0) return;
+
+            const boss = BOSS_TYPES[GameState.currentBossKey];
+            const pPos = playerGroup.position;
+            const bPos = bossGroup.position;
+
+            const dirToPlayer = new THREE.Vector3().subVectors(pPos, bPos);
+            const dist = dirToPlayer.length();
+            dirToPlayer.y = 0; dirToPlayer.normalize();
+
+            // Face player
+            if (dist > 0.1) {
+                bossGroup.rotation.y = Math.atan2(dirToPlayer.x, dirToPlayer.z);
+            }
+
+            // Move closer if far away
+            if (dist > 4.0) {
+                const speed = 7.5 * delta;
+                bPos.x += dirToPlayer.x * speed;
+                bPos.z += dirToPlayer.z * speed;
+                GameState.bossPos.x = bPos.x;
+                GameState.bossPos.z = bPos.z;
+            }
+
+            // Attack logic
+            GameState.bossActionTimer += delta;
+            if (GameState.bossActionTimer > 1.8) {
+                GameState.bossActionTimer = 0;
+                
+                const skill = boss.skills[Math.floor(Math.random() * boss.skills.length)];
+                executeBossSkill(boss, skill, dirToPlayer, dist);
+            }
+        }
+
+        function executeBossSkill(boss, skill, dirToPlayer, dist) {
+            GameState.bossAnim.time = 0.5;
+            GameState.bossAnim.type = skill.type;
+
+            // ダメージをステージレベルに応じてスケーリング (20%ずつ上昇)
+            const scaledDamage = Math.floor(skill.damage * (1 + (GameState.stageLevel - 1) * 0.2));
+
+            if (skill.name.includes('伏魔御廚子') || skill.name.includes('自閉円頓裹') || skill.name.includes('領域')) {
+                showDomainText(`${skill.name}`, boss.color);
+                activateDomainVfx('domain_boss', playerGroup.position, boss.color);
+                setTimeout(() => {
+                    dealDamageToPlayer(scaledDamage * 1.5);
+                    createVfx('slash', playerGroup.position);
+                }, 1500);
+                return;
+            }
+
+            showQuote(`${boss.name}「${skill.name}」！`);
+
+            if (skill.type === 'projectile') {
+                const bullet = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.8, 12, 12),
+                    new THREE.MeshBasicMaterial({ color: boss.color })
+                );
+                bullet.position.copy(bossGroup.position);
+                bullet.position.y += 2.0;
+                scene.add(bullet);
+
+                GameState.bossBullets.push({
+                    mesh: bullet, dir: dirToPlayer.clone(), speed: skill.speed,
+                    damage: scaledDamage, life: 3.0, radius: 1.2
+                });
+            } else if (skill.type === 'dash_melee') {
+                // Dash towards player and deal melee dmg if close
+                bossGroup.position.addScaledVector(dirToPlayer, 3.5);
+                GameState.bossPos.x = bossGroup.position.x;
+                GameState.bossPos.z = bossGroup.position.z;
+
+                if (dist < skill.range) {
+                    dealDamageToPlayer(scaledDamage);
+                }
+            } else if (skill.type === 'aoe' || skill.type === 'meteor') {
+                // Spawn AOE hazard under player
+                const ringGeo = new THREE.RingGeometry(0.5, skill.radius, 32);
+                const ringMat = new THREE.MeshBasicMaterial({ color: boss.color, transparent: true, opacity: 0.6, side: THREE.DoubleSide });
+                const aoeMesh = new THREE.Mesh(ringGeo, ringMat);
+                aoeMesh.rotation.x = Math.PI / 2;
+                aoeMesh.position.copy(playerGroup.position);
+                aoeMesh.position.y = 0.05;
+                scene.add(aoeMesh);
+
+                setTimeout(() => {
+                    if (playerGroup.position.distanceTo(aoeMesh.position) < skill.radius) {
+                        dealDamageToPlayer(scaledDamage);
+                    }
+                    scene.remove(aoeMesh);
+                }, 800);
+            }
+        }
+
+        function dealDamageToPlayer(amount) {
+            if (GameState.playerHp <= 0) return;
+
+            GameState.playerHp -= amount;
+            if (GameState.playerHp < 0) GameState.playerHp = 0;
+
+            spawnDamageText(`-${amount}`, playerGroup.position, false);
+            flash('rgba(255, 0, 0, 0.55)');
+            shakeScreen(0.6); // 被弾時シェイク
+            updateHudUI();
+
+            if (GameState.playerHp <= 0) {
+                document.getElementById('game-over-modal').style.display = 'flex';
+            }
+        }
+
+        function updateProjectiles(delta) {
+            for (let i = GameState.bossBullets.length - 1; i >= 0; i--) {
+                const b = GameState.bossBullets[i];
+                b.mesh.position.addScaledVector(b.dir, b.speed * delta);
+                b.life -= delta;
+
+                // 敵の弾の軌跡
+                if (Math.random() > 0.5) {
+                    const trail = new THREE.Mesh(new THREE.BoxGeometry(0.5,0.5,0.5), new THREE.MeshBasicMaterial({color: 0xff0000, transparent: true, opacity: 0.6}));
+                    trail.position.copy(b.mesh.position);
+                    trail.position.add(new THREE.Vector3((Math.random()-0.5),(Math.random()-0.5),(Math.random()-0.5)));
+                    scene.add(trail);
+                    activeVfx.push({mesh: trail, vel: new THREE.Vector3(), life: 0.3, isTrail: true});
+                }
+
+                if (b.mesh.position.distanceTo(playerGroup.position) < b.radius + 1.0) {
+                    dealDamageToPlayer(b.damage);
+                    createVfx('hit', playerGroup.position);
+                    scene.remove(b.mesh);
+                    GameState.bossBullets.splice(i, 1);
+                    continue;
+                }
+
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    GameState.bossBullets.splice(i, 1);
+                }
+            }
+            
+            for (let i = GameState.playerBullets.length - 1; i >= 0; i--) {
+                const b = GameState.playerBullets[i];
+                b.mesh.position.addScaledVector(b.dir, b.speed * delta);
+                b.life -= delta;
+
+                if (b.ring) {
+                    b.ring.rotation.z += delta * 15;
+                    b.ring.rotation.y += delta * 10;
+                }
+
+                // プレイヤー弾の軌跡
+                if (Math.random() > 0.3) {
+                    const trailColor = b.effect === 'purple' ? 0xffffff : CHARACTERS[GameState.currentChar].color;
+                    const trail = new THREE.Mesh(new THREE.BoxGeometry(0.8,0.8,0.8), new THREE.MeshBasicMaterial({color: trailColor, transparent: true, opacity: 0.8}));
+                    trail.position.copy(b.mesh.position);
+                    trail.position.add(new THREE.Vector3((Math.random()-0.5)*2,(Math.random()-0.5)*2,(Math.random()-0.5)*2));
+                    scene.add(trail);
+                    activeVfx.push({mesh: trail, vel: new THREE.Vector3(), life: 0.4, isTrail: true});
+                }
+
+                if (b.mesh.position.distanceTo(bossGroup.position) < b.radius + 1.5) {
+                    applyDamageToBoss(b.damage);
+                    createVfx(b.effect, bossGroup.position, b.dir);
+                    scene.remove(b.mesh);
+                    GameState.playerBullets.splice(i, 1);
+                    continue;
+                }
+
+                if (b.life <= 0) {
+                    scene.remove(b.mesh);
+                    GameState.playerBullets.splice(i, 1);
+                }
+            }
+        }
+
+        window.openMenu = function(tab = 'char') {
+            GameState.isPaused = true;
+            document.getElementById('menu-modal').style.display = 'flex';
+            window.switchTab(tab);
+        };
+
+        window.closeMenu = function() {
+            document.getElementById('menu-modal').style.display = 'none';
+            GameState.isPaused = false;
+        };
+
+        // 設定モーダルの制御
+        window.openSettings = function() {
+            GameState.isPaused = true;
+            document.getElementById('settings-modal').style.display = 'flex';
+        };
+
+        window.closeSettings = function() {
+            document.getElementById('settings-modal').style.display = 'none';
+            GameState.isPaused = false;
+        };
+
+        window.updateSensitivity = function(val) {
+            GameState.cameraSensitivity = parseFloat(val);
+            document.getElementById('sens-val-display').innerText = GameState.cameraSensitivity.toFixed(1);
+        };
+
+        window.switchTab = function(tab) {
+            const btnChar = document.getElementById('tab-btn-char');
+            const btnGacha = document.getElementById('tab-btn-gacha');
+            const contentChar = document.getElementById('tab-char-content');
+            const contentGacha = document.getElementById('tab-gacha-content');
+
+            if (tab === 'char') {
+                btnChar.className = "text-base sm:text-lg font-black px-4 py-1 border-b-2 border-yellow-400 text-yellow-400";
+                btnGacha.className = "text-base sm:text-lg font-black px-4 py-1 border-b-2 border-transparent text-gray-400";
+                contentChar.style.display = 'block'; contentGacha.style.display = 'none';
+                renderCharGrid();
+            } else {
+                btnGacha.className = "text-base sm:text-lg font-black px-4 py-1 border-b-2 border-yellow-400 text-yellow-400";
+                btnChar.className = "text-base sm:text-lg font-black px-4 py-1 border-b-2 border-transparent text-gray-400";
+                contentGacha.style.display = 'block'; contentChar.style.display = 'none';
+            }
+        };
+
+        function renderCharGrid() {
+            const grid = document.getElementById('char-grid');
+            grid.innerHTML = '';
+            Object.values(CHARACTERS).forEach(c => {
+                const unlocked = GameState.unlocked[c.id];
+                const isSelected = GameState.currentChar === c.id;
+                const card = document.createElement('div');
+                card.className = `p-3 rounded-xl border text-left flex flex-col justify-between transition-all ${isSelected ? 'border-yellow-400 bg-yellow-950/40 shadow-[0_0_15px_rgba(255,215,0,0.4)]' : unlocked ? 'border-gray-600 bg-gray-900/60 hover:border-gray-400' : 'border-gray-800 bg-black/60 opacity-50'}`;
+                
+                let rarityColor = c.rarity === 'UR' ? '#00ffff' : c.rarity === 'SSR' ? '#ffd700' : c.rarity === 'SR' ? '#a855f7' : '#22c55e';
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <span class="text-xs font-black" style="color:${rarityColor}">★ ${c.rarity}</span>
+                            <span class="text-[10px] ${unlocked ? 'text-yellow-300' : 'text-gray-500'} font-bold">${unlocked ? `Lv.${unlocked}` : '未所持'}</span>
+                        </div>
+                        <div class="font-black text-sm text-white">${c.name}</div>
+                    </div>
+                    <button class="mt-2 w-full py-1 text-xs font-black rounded ${isSelected ? 'bg-yellow-400 text-black' : unlocked ? 'bg-cyan-600 text-white hover:bg-cyan-500' : 'bg-gray-700 text-gray-400 cursor-not-allowed'}" ${unlocked ? `onclick="window.switchCharacter('${c.id}')"` : 'disabled'}>
+                        ${isSelected ? '選択中' : unlocked ? '変更する' : 'ロック中'}
+                    </button>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        window.toggleRates = function() {
+            document.getElementById('rates-box').classList.toggle('hidden');
+        };
+
+        window.pullGacha = function(times = 1) {
+            const cost = times * 500;
+            if (GameState.currency < cost) return;
+            GameState.currency -= cost;
+            updateHudUI();
+            
+            document.getElementById('menu-modal').style.display = 'none';
+            // メニューが開いた際に isPaused = true になっているのでポーズは維持される
+            
+            const animOverlay = document.getElementById('gacha-animation');
+            const resultText = document.getElementById('gacha-result-text');
+            const closeBtn = document.getElementById('gacha-close-btn');
+            const orb = document.getElementById('gacha-orb');
+            const lvlDisplay = document.getElementById('gacha-level-display');
+            const cutinDisplay = document.getElementById('gacha-cutin-display');
+            
+            animOverlay.style.display = 'flex';
+            animOverlay.classList.remove('gacha-shake');
+            resultText.style.opacity = '0';
+            resultText.classList.remove('scale-100');
+            resultText.classList.add('scale-50');
+            closeBtn.style.display = 'none';
+            orb.style.display = 'block';
+            cutinDisplay.innerText = '';
+
+            let highestMaxLevel = 1;
+            let highestTargetRarity = 'R';
+            let results = [];
+
+            for (let i = 0; i < times; i++) {
+                const rand = Math.random() * 100;
+                let targetRarity = 'R';
+                if (rand < 2) targetRarity = 'UR';       // 2%
+                else if (rand < 15) targetRarity = 'SSR'; // 13%
+                else if (rand < 50) targetRarity = 'SR';  // 35%
+                else targetRarity = 'R';                  // 50%
+
+                const candidates = Object.values(CHARACTERS).filter(c => c.rarity === targetRarity);
+                const pulledChar = candidates[Math.floor(Math.random() * candidates.length)];
+                results.push({ char: pulledChar, rarity: targetRarity });
+
+                let maxLevel = 1;
+                if (targetRarity === 'R') maxLevel = Math.floor(Math.random() * 3) + 1;
+                else if (targetRarity === 'SR') maxLevel = Math.floor(Math.random() * 3) + 4;
+                else if (targetRarity === 'SSR') maxLevel = Math.floor(Math.random() * 3) + 7;
+                else if (targetRarity === 'UR') maxLevel = 10;
+                
+                if (maxLevel > highestMaxLevel) {
+                    highestMaxLevel = maxLevel;
+                    highestTargetRarity = targetRarity;
+                }
+            }
+
+            startGachaParticles();
+
+            let currentLvl = 1;
+            const cutinTexts = {
+                1: '呪力反応あり...',
+                3: '呪力が昂ってきた！',
+                5: '【特級呪力を感知！！】',
+                7: '≪ 空間が歪み始める ≫',
+                9: '黒閃炸裂！！ 激熱領域！',
+                10: '★★ 天上天下唯我独尊 (UR確定) ★★'
+            };
+
+            const interval = setInterval(() => {
+                lvlDisplay.innerText = `LEVEL ${currentLvl} / 10`;
+                
+                if (currentLvl <= 3) {
+                    orb.style.background = 'radial-gradient(circle, #ffffff, #00d2ff, #0055ff)';
+                } else if (currentLvl <= 6) {
+                    orb.style.background = 'radial-gradient(circle, #ffffff, #ffcc00, #ff0055)';
+                    flash('rgba(0, 255, 255, 0.3)');
+                } else if (currentLvl <= 9) {
+                    orb.style.background = 'radial-gradient(circle, #ffffff, #ffd700, #9900ff, #000000)';
+                    flash('rgba(255, 215, 0, 0.5)');
+                    animOverlay.classList.add('gacha-shake');
+                } else {
+                    orb.style.background = 'radial-gradient(circle, #ffffff, #00ffff, #ff0077, #ffd700)';
+                    flash('rgba(255, 255, 255, 0.9)');
+                }
+
+                if (cutinTexts[currentLvl]) {
+                    cutinDisplay.innerText = cutinTexts[currentLvl];
+                }
+
+                if (currentLvl >= highestMaxLevel) {
+                    clearInterval(interval);
+                    
+                    setTimeout(() => {
+                        flash(highestTargetRarity === 'UR' ? 'rgba(255,255,255,1)' : 'rgba(255,215,0,0.8)');
+                        orb.style.display = 'none';
+                        
+                        let resultHTML = '';
+                        if (times === 1) {
+                            let pulledChar = results[0].char;
+                            let tRarity = results[0].rarity;
+                            let isNew = !GameState.unlocked[pulledChar.id];
+                            GameState.unlocked[pulledChar.id] = (GameState.unlocked[pulledChar.id] || 0) + 1;
+                            
+                            let rarityColor = tRarity==='UR'?'#00ffff':tRarity==='SSR'?'#ffd700':tRarity==='SR'?'#a855f7':'#22c55e';
+                            let rarityBadge = `<span style="color:${rarityColor}">[★ ${tRarity}]</span>`;
+                            resultHTML = `${rarityBadge}<br/>【 ${pulledChar.name} 】<br/><span style="font-size:1.4rem; color:${isNew?'#00ffcc':'#ffcc00'}">${isNew ? '★ NEW CHARACTER UNLOCKED ★' : `能力覚醒！(Lv.${GameState.unlocked[pulledChar.id]})`}</span>`;
+                        } else {
+                            resultHTML = `<div class="text-yellow-400 text-lg mb-2 mt-[-40px]">10連ガチャ結果</div><div class="grid grid-cols-2 gap-2 text-sm sm:text-base mx-auto w-full max-w-md">`;
+                            results.forEach(res => {
+                                let isNew = !GameState.unlocked[res.char.id];
+                                GameState.unlocked[res.char.id] = (GameState.unlocked[res.char.id] || 0) + 1;
+                                let rarityColor = res.rarity==='UR'?'#00ffff':res.rarity==='SSR'?'#ffd700':res.rarity==='SR'?'#a855f7':'#22c55e';
+                                resultHTML += `<div style="color:${rarityColor}" class="bg-black/80 p-2 border border-gray-600 rounded flex flex-col items-center justify-center">
+                                    <span class="text-xs">[★ ${res.rarity}]</span>
+                                    <span class="font-bold">${res.char.name}</span>
+                                    <span class="text-[10px] ${isNew ? 'text-cyan-300' : 'text-yellow-300'}">${isNew ? 'NEW' : `Lv.${GameState.unlocked[res.char.id]}`}</span>
+                                </div>`;
+                            });
+                            resultHTML += `</div>`;
+                        }
+                        
+                        resultText.innerHTML = resultHTML;
+                        resultText.style.opacity = '1';
+                        resultText.classList.remove('scale-50');
+                        resultText.classList.add('scale-100');
+                        
+                        closeBtn.style.display = 'block';
+                    }, 600);
+                } else {
+                    currentLvl++;
+                }
+            }, 350);
+        };
+
+        let gachaParticles = [], gachaAnimId = null, gachaRays = [];
+        function startGachaParticles() {
+            const canvas = document.getElementById('gacha-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+            
+            gachaParticles = [];
+            gachaRays = [];
+            for (let i = 0; i < 140; i++) {
+                gachaParticles.push({
+                    x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+                    r: Math.random() * 4 + 2, color: `hsl(${Math.random() * 360}, 100%, 70%)`,
+                    vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, alpha: Math.random()
+                });
+            }
+            for(let i = 0; i < 30; i++) {
+                gachaRays.push({
+                    angle: Math.random() * Math.PI * 2,
+                    length: Math.random() * 200 + 100,
+                    speed: Math.random() * 0.1 + 0.05,
+                    alpha: Math.random()
+                });
+            }
+
+            function loop() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                const cx = canvas.width / 2, cy = canvas.height / 2;
+                
+                ctx.save();
+                ctx.translate(cx, cy);
+                gachaRays.forEach(ray => {
+                    ray.angle += ray.speed * 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(Math.cos(ray.angle) * 100, Math.sin(ray.angle) * 100);
+                    ctx.lineTo(Math.cos(ray.angle) * (100 + ray.length), Math.sin(ray.angle) * (100 + ray.length));
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${ray.alpha * 0.6})`;
+                    ctx.lineWidth = 2.5;
+                    ctx.stroke();
+                });
+                ctx.restore();
+
+                gachaParticles.forEach(p => {
+                    p.x += (cx - p.x) * 0.05 + p.vx;
+                    p.y += (cy - p.y) * 0.05 + p.vy;
+                    p.alpha += 0.02; if (p.alpha > 1) { p.alpha = 0; p.x = Math.random()*canvas.width; p.y = Math.random()*canvas.height; }
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                    ctx.fillStyle = p.color; ctx.globalAlpha = p.alpha;
+                    ctx.shadowBlur = 15; ctx.shadowColor = p.color;
+                    ctx.fill();
+                });
+                if (document.getElementById('gacha-animation').style.display === 'flex') {
+                    gachaAnimId = requestAnimationFrame(loop);
+                }
+            }
+            if (gachaAnimId) cancelAnimationFrame(gachaAnimId);
+            loop();
+        }
+
+        window.closeGacha = function() {
+            document.getElementById('gacha-animation').style.display = 'none';
+            if (gachaAnimId) cancelAnimationFrame(gachaAnimId);
+            window.openMenu('char');
+        };
+
+        window.switchCharacter = function(id) {
+            if (!GameState.unlocked[id]) return;
+            GameState.currentChar = id;
+            scene.remove(playerGroup);
+            playerGroup = createCharacterModel(CHARACTERS[id]);
+            playerGroup.position.set(GameState.playerPos.x, 0, GameState.playerPos.z);
+            scene.add(playerGroup);
+            
+            playerLight.color.setHex(CHARACTERS[id].color);
+
+            updateHudUI();
+            showQuote(CHARACTERS[id].quote);
+            window.closeMenu();
+        };
+
+        function changeStageTheme() {
+            const theme = STAGE_THEMES[Math.floor(Math.random() * STAGE_THEMES.length)];
+            
+            scene.background.setHex(theme.bg);
+            scene.fog.color.setHex(theme.fog);
+            floor.material.color.setHex(theme.floor);
+            
+            scene.remove(grid);
+            grid = new THREE.GridHelper(100, 30, theme.grid1, theme.grid2);
+            grid.position.y = 0.02;
+            scene.add(grid);
+            
+            ambientLight.intensity = theme.ambient;
+            dirLight.color.setHex(theme.dirLight);
+
+            pillars.forEach((p, idx) => {
+                p.mat.color.setHex(theme.pillar);
+                p.mat.emissive.setHex(theme.pEmissive);
+                p.light.color.setHex(theme.pLight);
+                
+                // 柱の位置も少しランダムに
+                const signX = (idx === 0 || idx === 2) ? -1 : 1;
+                const signZ = (idx === 0 || idx === 1) ? -1 : 1;
+                const rX = 35 + Math.random() * 20;
+                const rZ = 35 + Math.random() * 20;
+                p.mesh.position.set(signX * rX, 6, signZ * rZ);
+                p.light.position.set(signX * rX, 10, signZ * rZ);
+            });
+            
+            showQuote(`【ステージ変動】${theme.name}`);
+        }
+
+        window.resetMatch = function() {
+            document.getElementById('victory-modal').style.display = 'none';
+            document.getElementById('game-over-modal').style.display = 'none';
+
+            // ステージのランダム変更
+            changeStageTheme();
+
+            // Pick a random boss
+            const bossKeys = Object.keys(BOSS_TYPES);
+            const randomBossKey = bossKeys[Math.floor(Math.random() * bossKeys.length)];
+            GameState.currentBossKey = randomBossKey;
+
+            const bossData = BOSS_TYPES[randomBossKey];
+            
+            // ステージレベルに応じたHPのスケーリング (1レベルごとに40%アップ)
+            const scaledMaxHp = Math.floor(bossData.maxHp * (1 + (GameState.stageLevel - 1) * 0.4));
+            
+            GameState.bossHp = scaledMaxHp;
+            GameState.maxBossHp = scaledMaxHp;
+            GameState.playerHp = GameState.maxPlayerHp;
+
+            // Reset positions
+            GameState.playerPos = { x: 0, z: 10 };
+            GameState.bossPos = { x: 0, z: -10 };
+
+            playerGroup.position.set(GameState.playerPos.x, 0, GameState.playerPos.z);
+
+            // Re-create Boss 3D Model
+            scene.remove(bossGroup);
+            bossGroup = createBossModel(bossData);
+            bossGroup.position.set(GameState.bossPos.x, 0, GameState.bossPos.z);
+            bossGroup.scale.set(1.4, 1.4, 1.4);
+            scene.add(bossGroup);
+
+            bossLight.color.setHex(bossData.color);
+
+            // Clear projectiles
+            for (let b of GameState.bossBullets) {
+                scene.remove(b.mesh);
+            }
+            GameState.bossBullets = [];
+
+            updateHudUI();
+            showQuote(`強敵【${bossData.name}】が目の前に立ちはだかる！`);
+        };
+
+        let isLoopRunning = false;
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            if (!GameState.isPaused) {
+                // Player Movement
+                let moveX = 0, moveZ = 0;
+                if (GameState.keys.w) moveZ -= 1;
+                if (GameState.keys.s) moveZ += 1;
+                if (GameState.keys.a) moveX -= 1;
+                if (GameState.keys.d) moveX += 1;
+                if (GameState.joystick.active) {
+                    moveX = GameState.joystick.x;
+                    moveZ = GameState.joystick.y;
+                }
+
+                let isMoving = false;
+                if (moveX !== 0 || moveZ !== 0) {
+                    isMoving = true;
+                    GameState.playerWalkTime += delta * 18;
+                    const angle = Math.atan2(moveX, moveZ) + GameState.cameraAngle;
+                    const speed = 16 * delta;
+                    GameState.playerPos.x += Math.sin(angle) * speed;
+                    GameState.playerPos.z += Math.cos(angle) * speed;
+                    
+                    const border = 40;
+                    GameState.playerPos.x = Math.max(-border, Math.min(border, GameState.playerPos.x));
+                    GameState.playerPos.z = Math.max(-border, Math.min(border, GameState.playerPos.z));
+
+                    playerGroup.position.set(GameState.playerPos.x, 0, GameState.playerPos.z);
+                    playerGroup.rotation.y = angle;
+                } else {
+                    GameState.playerWalkTime = 0;
+                }
+
+                if (playerGroup.userData.armL) {
+                    const ud = playerGroup.userData;
+                    if (GameState.playerAnim.time > 0) {
+                        GameState.playerAnim.time -= delta;
+                        const t = Math.max(0, 1.0 - (GameState.playerAnim.time / GameState.playerAnim.duration)); // 0.0 to 1.0
+                        
+                        // 超ダイナミックな攻撃モーション
+                        const tEased = Math.sin(t * Math.PI); // 0 -> 1 -> 0
+                        
+                        ud.armR.rotation.x = -Math.PI * 1.2 * tEased;
+                        ud.armR.rotation.z = Math.PI * 0.2 * tEased;
+                        ud.armL.rotation.x = -Math.PI * 0.5 * tEased;
+                        
+                        // 体のひねりと前傾
+                        ud.body.rotation.y = Math.PI * 0.5 * Math.sin(t * Math.PI);
+                        ud.body.rotation.x = Math.PI * 0.2 * tEased;
+                        
+                        // ジャンプするような動き（y座標の上下）
+                        if (['blackflash', 'purple', 'nue', 'shadow'].includes(GameState.playerAnim.type)) {
+                            playerGroup.position.y = Math.sin(t * Math.PI) * 2.5;
+                        }
+
+                    } else {
+                        playerGroup.position.y = 0;
+                        ud.armR.rotation.x = Math.sin(GameState.playerWalkTime) * 0.8;
+                        ud.armR.rotation.z = 0;
+                        ud.armL.rotation.x = -Math.sin(GameState.playerWalkTime) * 0.8;
+                        ud.legR.rotation.x = -Math.sin(GameState.playerWalkTime) * 0.8;
+                        ud.legL.rotation.x = Math.sin(GameState.playerWalkTime) * 0.8;
+                        ud.body.rotation.x = isMoving ? 0.1 : 0;
+                        ud.body.rotation.y = 0;
+                    }
+                }
+
+                // AI & Combat updates
+                updateBossAI(delta);
+                
+                const bossDist = new THREE.Vector3().subVectors(playerGroup.position, bossGroup.position).length();
+                if (bossDist > 4.0 && bossDist < 25.0 && GameState.bossActionTimer < 1.6) {
+                    GameState.bossWalkTime += delta * 12;
+                } else {
+                    GameState.bossWalkTime = 0;
+                }
+                
+                if (bossGroup.userData.armL) {
+                    const bud = bossGroup.userData;
+                    if (GameState.bossAnim.time > 0) {
+                        GameState.bossAnim.time -= delta;
+                        const bt = Math.max(0, 1.0 - (GameState.bossAnim.time / GameState.bossAnim.duration));
+                        const btEased = Math.sin(bt * Math.PI);
+
+                        bud.armR.rotation.x = -Math.PI * btEased;
+                        bud.armL.rotation.x = -Math.PI * btEased;
+                        bud.body.rotation.x = 0.3 * btEased;
+                        bud.body.rotation.y = -0.4 * Math.sin(bt * Math.PI);
+                        
+                        if (GameState.bossAnim.type === 'dash_melee') {
+                            bossGroup.position.y = Math.sin(bt * Math.PI) * 3.0;
+                        }
+                    } else {
+                        bossGroup.position.y = 0;
+                        bud.armR.rotation.x = Math.sin(GameState.bossWalkTime) * 0.6;
+                        bud.armL.rotation.x = -Math.sin(GameState.bossWalkTime) * 0.6;
+                        bud.legR.rotation.x = -Math.sin(GameState.bossWalkTime) * 0.6;
+                        bud.legL.rotation.x = Math.sin(GameState.bossWalkTime) * 0.6;
+                        bud.body.rotation.x = 0;
+                        bud.body.rotation.y = 0;
+                    }
+                }
+
+                updateProjectiles(delta);
+                updateCooldownsDisplay();
+
+                for (let i = activeVfx.length - 1; i >= 0; i--) {
+                    const v = activeVfx[i];
+                    
+                    if (v.isRing || v.isDistortion) {
+                        const scaleSpeed = v.isDistortion ? 30 : 18;
+                        v.mesh.scale.x += delta * scaleSpeed;
+                        v.mesh.scale.y += delta * scaleSpeed;
+                        v.mesh.material.opacity -= delta * (v.isDistortion ? 4.0 : 2.5);
+                    } else if (v.isSlash) {
+                        v.mesh.scale.x += delta * 10;
+                        v.mesh.material.opacity -= delta * 5.0;
+                    } else if (v.isLight) {
+                        v.mesh.intensity -= delta * (v.mesh.intensity / v.life);
+                    } else if (v.isTrail) {
+                        v.mesh.scale.setScalar(Math.max(0.01, v.life * 2.5));
+                        v.mesh.material.opacity -= delta * 3.0;
+                    } else {
+                        v.mesh.position.addScaledVector(v.vel, delta);
+                        v.vel.multiplyScalar(0.92); // 空気抵抗
+                        if (v.rotSpeed) {
+                            v.mesh.rotation.x += v.rotSpeed.x * delta;
+                            v.mesh.rotation.y += v.rotSpeed.y * delta;
+                            v.mesh.rotation.z += v.rotSpeed.z * delta;
+                        }
+                        if (v.mesh.material.opacity !== undefined) {
+                            v.mesh.material.transparent = true;
+                            v.mesh.material.opacity = Math.min(1.0, v.life * 2);
+                        }
+                    }
+                    
+                    v.life -= delta;
+                    if (v.life <= 0 || (v.mesh.material.opacity !== undefined && v.mesh.material.opacity <= 0)) {
+                        scene.remove(v.mesh);
+                        activeVfx.splice(i, 1);
+                    }
+                }
+            }
+
+            // カメラシェイクの減衰と適用
+            let shakeX = 0, shakeY = 0, shakeZ = 0;
+            if (GameState.cameraShake > 0) {
+                shakeX = (Math.random() - 0.5) * GameState.cameraShake;
+                shakeY = (Math.random() - 0.5) * GameState.cameraShake;
+                shakeZ = (Math.random() - 0.5) * GameState.cameraShake;
+                GameState.cameraShake = Math.max(0, GameState.cameraShake - delta * 4.0); // 減衰
+            }
+
+            // Camera positioning
+            const dist = GameState.cameraDistance;
+            const camX = GameState.playerPos.x + Math.sin(GameState.cameraAngle) * dist * Math.cos(GameState.cameraPitch);
+            const camY = 2.5 + dist * Math.sin(GameState.cameraPitch);
+            const camZ = GameState.playerPos.z + Math.cos(GameState.cameraAngle) * dist * Math.cos(GameState.cameraPitch);
+
+            camera.position.set(camX + shakeX, Math.max(1.0, camY) + shakeY, camZ + shakeZ);
+            camera.lookAt(GameState.playerPos.x + shakeX, 2.0 + shakeY, GameState.playerPos.z + shakeZ);
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function startApp() {
+            if (isLoopRunning) return;
+            isLoopRunning = true;
+            updateHudUI();
+            animate();
+        }
+
+        if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            startApp();
+        } else {
+            window.addEventListener('DOMContentLoaded', startApp);
+            window.addEventListener('load', startApp);
+        }
+    </script>
+</body>
+</html>
